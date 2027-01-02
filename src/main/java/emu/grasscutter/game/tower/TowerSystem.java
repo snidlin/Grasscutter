@@ -10,6 +10,8 @@ import emu.grasscutter.utils.FileUtils;
 import emu.grasscutter.utils.ServerClock;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.time.DayOfWeek;
+import java.time.temporal.TemporalAdjusters;
 import java.util.*;
 
 /**
@@ -203,6 +205,12 @@ public class TowerSystem extends BaseGameSystem {
     }
 
     ScheduleWindow getScheduleWindow(Date now) {
+        var options = GAME_OPTIONS.tower;
+        if (!isRotating() && options.weeklyResetDay >= 1 && options.weeklyResetDay <= 7) {
+            int hour = options.weeklyResetHour;
+            if (hour < 0 || hour > 23) hour = ROTATION_HOUR;
+            return weeklyWindow(now, DayOfWeek.of(options.weeklyResetDay), hour);
+        }
         if (!isRotating() && towerScheduleConfig != null) {
             var start = towerScheduleConfig.getScheduleStartTime();
             var end = towerScheduleConfig.getNextScheduleChangeTime();
@@ -223,6 +231,20 @@ public class TowerSystem extends BaseGameSystem {
 
         var start = periodStart(now);
         return new ScheduleWindow(start.getTime(), periodEnd(start).getTime());
+    }
+
+    /** Both boundaries use the configured wall clock, including across daylight saving changes. */
+    private static ScheduleWindow weeklyWindow(Date now, DayOfWeek day, int hour) {
+        var zone = ServerClock.zone();
+        var instant = now.toInstant();
+        var date = instant.atZone(zone).toLocalDate().with(TemporalAdjusters.previousOrSame(day));
+        var start = date.atTime(hour, 0).atZone(zone).toInstant();
+        if (start.isAfter(instant)) {
+            date = date.minusWeeks(1);
+            start = date.atTime(hour, 0).atZone(zone).toInstant();
+        }
+        var end = date.plusWeeks(1).atTime(hour, 0).atZone(zone).toInstant();
+        return new ScheduleWindow(Date.from(start), Date.from(end));
     }
 
     /** Longest TowerSchedule.json window still taken as one period (a bit over a month). */

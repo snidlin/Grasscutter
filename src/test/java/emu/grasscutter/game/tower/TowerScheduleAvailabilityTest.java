@@ -41,6 +41,7 @@ public final class TowerScheduleAvailabilityTest {
     private static final List<Integer> SCHEDULE_FLOORS = List.of(2009, 2010, 2011, 2012);
     private final Map<Map<Integer, ?>, Map<Integer, ?>> originalResources = new IdentityHashMap<>();
     private int originalScheduleId;
+    private int originalWeeklyResetDay;
     private boolean originalRotate;
     private boolean originalSkipEntranceFloors;
 
@@ -49,6 +50,8 @@ public final class TowerScheduleAvailabilityTest {
         originalScheduleId = GAME_OPTIONS.tower.scheduleId;
         originalRotate = GAME_OPTIONS.tower.rotate;
         originalSkipEntranceFloors = GAME_OPTIONS.tower.skipEntranceFloors;
+        originalWeeklyResetDay = GAME_OPTIONS.tower.weeklyResetDay;
+        GAME_OPTIONS.tower.weeklyResetDay = 0;
         GAME_OPTIONS.tower.scheduleId = SCHEDULE_ID;
         GAME_OPTIONS.tower.rotate = false;
         GAME_OPTIONS.tower.skipEntranceFloors = true;
@@ -94,6 +97,7 @@ public final class TowerScheduleAvailabilityTest {
         GAME_OPTIONS.tower.scheduleId = originalScheduleId;
         GAME_OPTIONS.tower.rotate = originalRotate;
         GAME_OPTIONS.tower.skipEntranceFloors = originalSkipEntranceFloors;
+        GAME_OPTIONS.tower.weeklyResetDay = originalWeeklyResetDay;
     }
 
     @ParameterizedTest
@@ -231,14 +235,16 @@ public final class TowerScheduleAvailabilityTest {
         assertTrue(manager.canEnterScheduleFloor());
     }
 
-    @Test
-    void aNewMonthlyPeriodWipesMoonFloorProgressButKeepsTheCorridor() throws Exception {
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1})
+    void aNewPeriodWipesMoonFloorProgressButKeepsTheCorridor(int weeklyResetDay) throws Exception {
+        GAME_OPTIONS.tower.weeklyResetDay = weeklyResetDay;
         var system = system(schedule("schedules"));
         var player = player(system);
         var data = player.getTowerData();
         data.lastScheduleId = SCHEDULE_ID;
         long current = system.getScheduleWindow().startTime().getTime() / 1000;
-        data.lastPeriodStart = current - 31L * 24 * 60 * 60;
+        data.lastPeriodStart = current - (weeklyResetDay == 0 ? 31L : 7L) * 24 * 60 * 60;
         data.recordMap = new HashMap<>();
         var corridor = new TowerLevelRecord(1008);
         for (int level = 801; level <= 803; level++) corridor.setLevelStars(level, 3);
@@ -257,6 +263,8 @@ public final class TowerScheduleAvailabilityTest {
         records.get(2009).setLevelStars(901, 2);
         manager.getRecordMap();
         assertEquals(2, records.get(2009).getStarCount());
+        assertEquals(2, new TowerManager(player).getRecordMap().get(2009).getStarCount());
+        assertEquals(1, player.saves);
     }
 
     @Test

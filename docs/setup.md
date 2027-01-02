@@ -156,6 +156,17 @@ card game, teapot) happen at 4:00. `server.game.gameOptions.serverTimeZone` says
 (default `Asia/Shanghai`): for example `UTC+1` for Europe, `UTC-5` for America, or a name with
 daylight saving time such as `Europe/Berlin`. Countdowns in the game follow it.
 
+### Spiral Abyss reset
+
+For a weekly reset of the selected (pinned or newest playable) Spiral Abyss schedule, set
+`server.game.gameOptions.tower.weeklyResetDay` to a weekday from `1` (Monday) through `7`
+(Sunday). `weeklyResetHour` is the local hour from `0` to `23` in `serverTimeZone` (default
+`4`, also used for invalid hours). This overrides the resource-defined or monthly reset window
+without changing the selected layout. An omitted, zero or invalid day keeps the native window;
+the automatic daily layout rotation is unchanged. Across daylight saving time gaps the reset
+moves forward by the gap, and during a repeated hour it happens at the earlier offset only.
+Changing an established reset day, hour or time zone may begin a new progress period immediately.
+
 ### Story Keys
 
 Story Keys open character Story Quests and Hangout Events. Every player always has at least

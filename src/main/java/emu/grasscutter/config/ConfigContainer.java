@@ -757,6 +757,12 @@ public class ConfigContainer {
              */
             public boolean rotate = false;
 
+            /** Weekly reset of a nonrotating schedule: 1 (Monday) to 7 (Sunday), 0 for native. */
+            public int weeklyResetDay = 0;
+
+            /** Local hour of the weekly reset, in serverTimeZone (0-23). */
+            public int weeklyResetHour = 4;
+
             /** How many of the newest playable rotations to cycle through. 0 uses every one. */
             public int rotationPool = 12;
 
