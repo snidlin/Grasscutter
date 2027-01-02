@@ -236,6 +236,26 @@ standard banner is always there. With `chronicle: true` (the default) the Chroni
 `true`. With `enabled: false` (the default) the Chronicle banner of
 `Banners.json` is used.
 
+To use your own list, set `bannerFile` under `server.game.gameOptions`:
+
+```json
+"bannerFile": "Banners.custom.json"
+```
+
+Put the JSON file in the data folder. It uses the same fields as `Banners.json`, with a positive,
+unique `scheduleId` for each enabled banner. Keep these ids stable when editing lists. A custom
+list replaces the complete bundled list (no extra bundled Chronicle is added); the rotation and
+its weapon switch still apply. Leave the option empty to keep the bundled behavior.
+
+The server checks each enabled entry against the loaded item data, including pool item ids,
+rarities and types, costs, weight tables and empty fallback pools. Disabled entries are not
+checked against the item data. All errors found are reported together by entry number and
+schedule id. A missing, unreadable or invalid file stops startup; a partly valid list is never
+used. Client UI paths still need to be compatible with the client.
+
+Changes to the file require a restart. The gacha watcher is off for a custom list; `/reload gacha`
+requires a restart and `/reload all` skips gacha while reloading the other modules.
+
 ### Events
 
 The events the server offers come from `ActivityConfig.json` in the server jar. To leave some
