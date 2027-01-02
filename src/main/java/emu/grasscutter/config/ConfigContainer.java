@@ -673,6 +673,9 @@ public class ConfigContainer {
         public HandbookOptions handbook = new HandbookOptions();
         public BirthdayMailOptions birthdayMail = new BirthdayMailOptions();
         public WatermarkOptions watermark = new WatermarkOptions();
+
+        /** A JSON file in the data folder to use instead of the bundled banners. Empty: bundled. */
+        public String bannerFile = "";
         public BannerRotationOptions bannerRotation = new BannerRotationOptions();
 
         /** Event (activity) ids the server leaves out, for example ones that do not work yet. */

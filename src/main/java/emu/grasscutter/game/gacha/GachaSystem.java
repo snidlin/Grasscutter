@@ -23,6 +23,7 @@ import emu.grasscutter.server.packet.send.PacketDoGachaRsp;
 import emu.grasscutter.server.packet.send.PacketGachaSimpleInfoNotify;
 import emu.grasscutter.utils.*;
 import it.unimi.dsi.fastutil.ints.*;
+import java.io.IOException;
 import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.ThreadLocalRandom;
@@ -34,15 +35,17 @@ public class GachaSystem extends BaseGameSystem {
     /** Masterless Stella Fortuna, the cost of the Lv. 95 and Lv. 100 breakthroughs. */
     static final int masterlessStellaId = 104300;
     private final Int2ObjectMap<GachaBanner> gachaBanners;
+    private final String bannerFile;
     private WatchService watchService;
 
     public GachaSystem(GameServer server) {
         super(server);
         this.gachaBanners = new Int2ObjectOpenHashMap<>();
+        this.bannerFile = GAME_OPTIONS.bannerFile;
         GachaEpitomizedPrefabHelper.load();
         GachaEpitomizedCompanionHelper.load();
-        this.load();
-        this.startWatcher(server);
+        this.loadBanners();
+        if (!hasCustomBannerFile(bannerFile)) this.startWatcher(server);
     }
 
     public Int2ObjectMap<GachaBanner> getGachaBanners() {
@@ -102,48 +105,111 @@ public class GachaSystem extends BaseGameSystem {
         }
     }
 
-    public synchronized void load() {
-        getGachaBanners().clear();
+    static boolean hasCustomBannerFile(String file) {
+        return file != null && !file.isBlank();
+    }
+
+    /** Load an explicitly configured file, never falling back to a bundled copy. */
+    static Int2ObjectMap<GachaBanner> loadCustomBanners(
+            Path data, String file, BannerRotationOptions rotation) throws IOException {
+        if (!file.matches("[a-zA-Z0-9_.-]+\\.json"))
+            throw new IllegalArgumentException(
+                    "bannerFile must be a JSON filename in the data folder.");
+        var banners = JsonUtils.loadToList(data.resolve(file), GachaBanner.class);
+        if (banners == null || banners.isEmpty())
+            throw new IllegalArgumentException("The custom banner list is empty.");
+        for (var banner : banners) {
+            if (banner == null || banner.getBannerType() == null)
+                throw new IllegalArgumentException("Invalid banner entry in " + file);
+        }
+
+        banners.removeIf(banner -> skippedInRotation(banner, rotation));
+        var loaded = new Int2ObjectOpenHashMap<GachaBanner>();
+        populateBanners(banners, loaded, true);
+        if (loaded.isEmpty())
+            throw new IllegalArgumentException("No enabled banners in " + file);
+        return loaded;
+    }
+
+    private static void populateBanners(
+            List<GachaBanner> banners, Int2ObjectMap<GachaBanner> loaded, boolean custom) {
         int autoScheduleId = 1000;
         int autoSortId = 9000;
-        try {
-            var banners =
-                    new ArrayList<>(
-                            DataLoader.loadBundledTableToList(
-                                    bannerTable(GAME_OPTIONS.bannerRotation), GachaBanner.class));
-            banners.removeIf(banner -> skippedInRotation(banner, GAME_OPTIONS.bannerRotation));
-            banners.addAll(rotationChronicle(GAME_OPTIONS.bannerRotation));
-            if (!banners.isEmpty()) {
-                for (var banner : banners) {
-                    banner.onLoad();
-                    if (banner.isDeprecated()) {
-                        Grasscutter.getLogger()
-                                .error(
-                                        "A Banner has not been loaded because it contains one or more deprecated fields. Remove the fields mentioned above and reload.");
-                    } else if (banner.isDisabled()) {
-                        Grasscutter.getLogger()
-                                .trace("A Banner has not been loaded because it is disabled.");
-                    } else {
-                        if (banner.scheduleId < 0) banner.scheduleId = autoScheduleId++;
-                        if (banner.sortId < 0) banner.sortId = autoSortId--;
-                        getGachaBanners().put(banner.scheduleId, banner);
-                    }
-                }
-                for (var banner : getGachaBanners().values()) {
-                    banner.ensureFallback4Pools();
-                }
-                GachaRotation.load(getGachaBanners().values());
-                var rotation = GAME_OPTIONS.bannerRotation;
-                if (Grasscutter.getConfig() != null
-                        && GachaRotation.fixStart(rotation, System.currentTimeMillis() / 1000L)) {
-                    Grasscutter.saveConfig(Grasscutter.getConfig());
-                    Grasscutter.getLogger().info("Banner rotation starts at {}.", rotation.start);
-                }
-                Grasscutter.getLogger().debug("Banners successfully loaded.");
+        for (var banner : banners) {
+            banner.onLoad();
+            if (banner.isDeprecated()) {
+                if (custom)
+                    throw new IllegalArgumentException("Deprecated fields in custom banner.");
+                Grasscutter.getLogger()
+                        .error(
+                                "A Banner has not been loaded because it contains one or more deprecated fields. Remove the fields mentioned above and reload.");
+            } else if (banner.isDisabled()) {
+                Grasscutter.getLogger().trace("A Banner has not been loaded because it is disabled.");
             } else {
-                Grasscutter.getLogger().error("Unable to load banners. Banners size is 0.");
+                if (banner.scheduleId < 0) banner.scheduleId = autoScheduleId++;
+                if (banner.sortId < 0) banner.sortId = autoSortId--;
+                if (custom) {
+                    if (banner.getPrefabPath() == null || banner.getPrefabPath().isBlank())
+                        throw new IllegalArgumentException("Missing prefabPath in custom banner.");
+                    if (loaded.containsKey(banner.scheduleId))
+                        throw new IllegalArgumentException(
+                                "Duplicate custom banner scheduleId " + banner.scheduleId);
+                }
+                loaded.put(banner.scheduleId, banner);
             }
+        }
+        for (var banner : loaded.values()) {
+            banner.ensureFallback4Pools();
+        }
+    }
+
+    /** Changing to, from or between custom banner files needs a restart. */
+    static boolean canReloadBanners(String active, String configured) {
+        return !hasCustomBannerFile(active) && !hasCustomBannerFile(configured);
+    }
+
+    public boolean canReloadBanners() {
+        return canReloadBanners(bannerFile, GAME_OPTIONS.bannerFile);
+    }
+
+    public synchronized void load() {
+        if (!canReloadBanners())
+            throw new IllegalStateException("Changes to bannerFile require a server restart.");
+        this.loadBanners();
+    }
+
+    private void loadBanners() {
+        boolean custom = hasCustomBannerFile(bannerFile);
+        if (!custom) getGachaBanners().clear();
+        try {
+            var rotation = GAME_OPTIONS.bannerRotation;
+            if (custom) {
+                var loaded = loadCustomBanners(FileUtils.getDataUserPath(""), bannerFile, rotation);
+                getGachaBanners().putAll(loaded);
+                Grasscutter.getLogger().info("Loaded custom banners from {}.", bannerFile);
+            } else {
+                var banners =
+                        new ArrayList<>(
+                                DataLoader.loadBundledTableToList(
+                                        bannerTable(rotation), GachaBanner.class));
+                banners.removeIf(banner -> skippedInRotation(banner, rotation));
+                banners.addAll(rotationChronicle(rotation));
+                if (banners.isEmpty()) {
+                    Grasscutter.getLogger().error("Unable to load banners. Banners size is 0.");
+                    return;
+                }
+                populateBanners(banners, getGachaBanners(), false);
+            }
+            GachaRotation.load(getGachaBanners().values());
+            if (Grasscutter.getConfig() != null
+                    && GachaRotation.fixStart(rotation, System.currentTimeMillis() / 1000L)) {
+                Grasscutter.saveConfig(Grasscutter.getConfig());
+                Grasscutter.getLogger().info("Banner rotation starts at {}.", rotation.start);
+            }
+            Grasscutter.getLogger().debug("Banners successfully loaded.");
         } catch (Exception e) {
+            if (custom)
+                throw new IllegalStateException("Unable to load custom banner file " + bannerFile, e);
             // TODO Auto-generated catch block
             e.printStackTrace();
         }
@@ -637,7 +703,7 @@ public class GachaSystem extends BaseGameSystem {
 
     @Subscribe
     public synchronized void watchBannerJson(GameServerTickEvent tickEvent) {
-        if (GAME_OPTIONS.watchGachaConfig) {
+        if (GAME_OPTIONS.watchGachaConfig && canReloadBanners()) {
             try {
                 // poll(), not take() - this runs on the server tick thread, and take() parks it
                 // until
