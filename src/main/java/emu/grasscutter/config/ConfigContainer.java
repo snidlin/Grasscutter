@@ -43,9 +43,10 @@ public class ConfigContainer {
      * Version 19 - 'server.logging' chooses the log mode and areas at startup.
      * Version 20 - 'gameOptions.storyKeys' keeps every player's Story Keys filled up.
      * Version 21 - 'bannerRotation.hours', 'tower.resetUnit', 'resetInterval' and 'resetStart'.
+     * Version 22 - 'gameOptions.bannerFile' allows a validated custom banner list.
      */
     static int version() {
-        return 21;
+        return 22;
     }
 
     /**
@@ -685,6 +686,8 @@ public class ConfigContainer {
         public HandbookOptions handbook = new HandbookOptions();
         public BirthdayMailOptions birthdayMail = new BirthdayMailOptions();
         public WatermarkOptions watermark = new WatermarkOptions();
+        /** A JSON file in the data folder instead of the bundled banners. Empty: bundled. */
+        public String bannerFile = "";
         public BannerRotationOptions bannerRotation = new BannerRotationOptions();
 
         /** Event (activity) ids the server leaves out, for example ones that do not work yet. */
