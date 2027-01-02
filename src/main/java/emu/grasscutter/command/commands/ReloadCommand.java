@@ -65,7 +65,14 @@ public final class ReloadCommand implements CommandHandler {
 
         try {
             if (all) {
-                for (var module : Module.values()) module.reload();
+                for (var module : Module.values()) {
+                    if (module == Module.GACHA
+                            && !Grasscutter.getGameServer().getGachaSystem().canReloadBanners()) {
+                        CommandOutput.sendMessage(sender, "Skipped gacha: bannerFile requires a restart.");
+                        continue;
+                    }
+                    module.reload();
+                }
             } else {
                 selected.reload();
             }
